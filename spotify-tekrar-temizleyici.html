@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tekrar Temizleyici</title>
+<style>
+  :root{--bg:#0f1210;--card:#181c19;--line:#2a312c;--txt:#eaf1ec;--mut:#8d9a91;--acc:#3ddc84;--acc2:#1f9d57;--bad:#ff6b6b;--warn:#ffcc66}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:820px;margin:0 auto;padding:20px 16px 120px}
+  h1{font-size:26px;margin:8px 0 4px}
+  h2{font-size:17px;margin:0 0 10px}
+  p.sub{color:var(--mut);margin:0 0 20px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+  .hidden{display:none!important}
+  label.row{display:flex;gap:10px;align-items:flex-start;padding:6px 0;cursor:pointer}
+  input[type=checkbox],input[type=radio]{accent-color:var(--acc);width:18px;height:18px;margin-top:3px;flex:none}
+  input[type=text]{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:#101311;color:var(--txt);font:inherit}
+  button{font:inherit;border:0;border-radius:999px;padding:10px 20px;cursor:pointer;background:var(--acc);color:#04110a;font-weight:600}
+  button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}
+  button.danger{background:var(--bad);color:#2a0606}
+  button:disabled{opacity:.5;cursor:default}
+  code{background:#101311;border:1px solid var(--line);padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+  .mut{color:var(--mut);font-size:14px}
+  .steps li{margin:4px 0}
+  .pl-list{max-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 10px}
+  .grp{border-top:1px solid var(--line);padding:10px 0}
+  .grp:first-child{border-top:0}
+  .song{font-weight:600}
+  .occ{display:flex;gap:10px;align-items:center;padding:3px 0 3px 4px;font-size:14px}
+  .tag{font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+  .tag.keep{color:var(--acc);border-color:var(--acc2)}
+  .tag.del{color:var(--bad);border-color:#7a3030}
+  #bar{position:fixed;left:0;right:0;bottom:0;background:#0b0e0cf2;border-top:1px solid var(--line);padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;backdrop-filter:blur(6px)}
+  #log{font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;max-height:220px;overflow:auto;color:var(--mut)}
+  .err{color:var(--bad)} .ok{color:var(--acc)} .warn{color:var(--warn)}
+  progress{width:100%;height:8px;accent-color:var(--acc)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Tekrar Temizleyici</h1>
+  <p class="sub">Spotify playlistlerindeki aynı şarkıları bul, tek tıkla kaldır. Her şey tarayıcında çalışır; sunucu yok.</p>
+
+  <section id="setup" class="card">
+    <h2>1. Bağlan</h2>
+    <div id="setupHelp">
+      <p class="mut">Spotify bir "Client ID" ister (ücretsiz, 2 dakika):</p>
+      <ol class="steps mut">
+        <li><code>developer.spotify.com/dashboard</code> adresinde bir uygulama oluştur.</li>
+        <li>Redirect URI olarak aşağıdaki adresi ekle:<br><code id="redir"></code></li>
+        <li>Uygulamanın User Management bölümüne kendi Spotify e-postanı ekle.</li>
+        <li>Client ID'yi aşağıya yapıştır.</li>
+      </ol>
+      <p id="fileWarn" class="warn hidden">Bu sayfa dosya olarak açılmış; Spotify bunu kabul etmez. Klasörde <code>python3 -m http.server 8888</code> çalıştırıp <code>http://127.0.0.1:8888/spotify-tekrar-temizleyici.html</code> adresini aç (localhost değil, 127.0.0.1).</p>
+    </div>
+    <input id="cid" type="text" placeholder="Client ID" autocomplete="off">
+    <p style="margin:12px 0 0"><button id="btnLogin">Spotify ile giriş yap</button>
+    <span id="who" class="mut" style="margin-left:10px"></span></p>
+  </section>
+
+  <section id="scanCard" class="card hidden">
+    <h2>2. Ne aransın?</h2>
+    <label class="row"><input type="radio" name="mode" value="within" checked>
+      <span><b>Playlist içi tekrarlar</b><br><span class="mut">Aynı şarkı bir playlist'te birden fazla kez geçiyorsa ilkini bırakır, fazlalıkları siler (sırası korunur).</span></span></label>
+    <label class="row"><input type="radio" name="mode" value="cross">
+      <span><b>Playlistler arası tekrarlar</b><br><span class="mut">Aynı şarkı birden fazla playlist'te varsa varsayılan olarak ilk playlist'te bırakıp diğerlerinden çıkarır. Hangisinde kalacağını sen seçebilirsin.</span></span></label>
+    <label class="row"><input type="checkbox" id="fuzzy">
+      <span><b>Ad + sanatçı aynıysa da eşleştir</b><br><span class="mut">Single ve albümdeki aynı şarkı gibi farklı kayıtları da yakalar. Canlı/remix sürümler adı farklıysa ayrı sayılır.</span></span></label>
+    <h2 style="margin-top:14px">Playlistler <span id="plCount" class="mut"></span></h2>
+    <p style="margin:0 0 8px"><button class="ghost" id="selAll">Tümünü seç</button> <button class="ghost" id="selNone">Hiçbirini seçme</button></p>
+    <div id="plList" class="pl-list"></div>
+    <p id="plNote" class="mut"></p>
+    <p><button id="btnScan">Tara</button></p>
+    <progress id="prog" class="hidden" value="0" max="1"></progress>
+  </section>
+
+  <section id="resCard" class="card hidden">
+    <h2>3. Sonuçlar <span id="resSummary" class="mut"></span></h2>
+    <div id="results"></div>
+  </section>
+
+  <section id="logCard" class="card hidden"><h2>Kayıt</h2><div id="log"></div></section>
+</main>
+
+<div id="bar" class="hidden">
+  <span id="barInfo" class="mut"></span>
+  <button id="btnApply" class="danger">Seçilenleri tek tıkla kaldır</button>
+</div>
+
+<script>
+// ==LOGIC START==
+function norm(s){return (s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();}
+function keyOf(e,fuzzy){return fuzzy ? norm(e.name)+'|'+norm(e.artists[0]||'') : e.uri;}
+function toEntries(raw){
+  return raw.map(function(it){
+    var r = it && (it.item || it.track);
+    if(!r || it.is_local || r.is_local || !r.uri || String(r.uri).indexOf('spotify:local:')===0) return {skip:true};
+    return {uri:r.uri, name:r.name||'(adsız)', artists:(r.artists||[]).map(function(a){return a.name;})};
+  });
+}
+function planWithin(pl,fuzzy){
+  var m=new Map(), out=[];
+  pl.entries.forEach(function(e){
+    if(e.skip) return;
+    var k=keyOf(e,fuzzy), g=m.get(k);
+    if(!g){g={key:k,name:e.name,artists:e.artists,count:0,uris:new Set()};m.set(k,g);}
+    g.count++; g.uris.add(e.uri);
+  });
+  m.forEach(function(g){ if(g.count>1) out.push({kind:'dedupe',pid:pl.id,pname:pl.name,key:g.key,name:g.name,artists:g.artists,count:g.count,uris:Array.from(g.uris),checked:true}); });
+  return out;
+}
+function planCross(pls,fuzzy){
+  var m=new Map(), out=[];
+  pls.forEach(function(pl){
+    var local=new Map();
+    pl.entries.forEach(function(e){
+      if(e.skip) return;
+      var k=keyOf(e,fuzzy), o=local.get(k);
+      if(!o){o={pid:pl.id,pname:pl.name,uris:new Set(),count:0,name:e.name,artists:e.artists};local.set(k,o);}
+      o.count++; o.uris.add(e.uri);
+    });
+    local.forEach(function(o,k){
+      var g=m.get(k); if(!g){g={key:k,name:o.name,artists:o.artists,occ:[]};m.set(k,g);}
+      g.occ.push({pid:o.pid,pname:o.pname,uris:Array.from(o.uris),count:o.count,remove:false});
+    });
+  });
+  m.forEach(function(g){
+    if(g.occ.length>1){ g.occ.forEach(function(o,i){o.remove=i>0;}); out.push(g); }
+  });
+  return out;
+}
+// actions: [{kind:'dedupe'|'remove', key, uris:[]}] hepsi aynı playlist için
+function computePlan(entries,actions,fuzzy){
+  var rm=new Set(), dd=new Set(), del=new Set(), seen=new Set(), final=[], keepers=[];
+  actions.forEach(function(a){ (a.kind==='remove'?rm:dd).add(a.key); a.uris.forEach(function(u){del.add(u);}); });
+  entries.forEach(function(e){
+    if(e.skip){final.push(e);return;}
+    var k=keyOf(e,fuzzy);
+    if(rm.has(k)) return;
+    if(dd.has(k)){ if(seen.has(k)) return; seen.add(k); keepers.push({uri:e.uri,idx:final.length}); }
+    final.push(e);
+  });
+  return {final:final,deleteUris:Array.from(del),keepers:keepers};
+}
+function chunk(a,n){var o=[];for(var i=0;i<a.length;i+=n)o.push(a.slice(i,i+n));return o;}
+function insertRuns(keepers){ // ardışık indeksleri birleştir (en fazla 100)
+  var runs=[], cur=null;
+  keepers.forEach(function(k){
+    if(cur && k.idx===cur.start+cur.uris.length && cur.uris.length<100) cur.uris.push(k.uri);
+    else {cur={start:k.idx,uris:[k.uri]};runs.push(cur);}
+  });
+  return runs;
+}
+// ==LOGIC END==
+
+var $=function(id){return document.getElementById(id);};
+var API='https://api.spotify.com/v1';
+var SCOPES='playlist-read-private playlist-read-collaborative playlist-modify-private playlist-modify-public';
+var REDIRECT=location.origin+location.pathname;
+var S={me:null,playlists:[],selected:new Set(),data:new Map(),mode:'within',fuzzy:false,actions:[],groups:[]};
+
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch(e){return null;}}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function log(msg,cls){$('logCard').classList.remove('hidden');var d=document.createElement('div');if(cls)d.className=cls;d.textContent=msg;$('log').appendChild(d);$('log').scrollTop=1e9;}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+
+// ---------- Auth (PKCE) ----------
+function b64url(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+async function login(){
+  var cid=$('cid').value.trim(); if(!cid){alert('Önce Client ID gir.');return;}
+  store('cid',cid);
+  var v=b64url(crypto.getRandomValues(new Uint8Array(48)));
+  store('verifier',v);
+  var ch=b64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  var p=new URLSearchParams({client_id:cid,response_type:'code',redirect_uri:REDIRECT,scope:SCOPES,code_challenge_method:'S256',code_challenge:ch});
+  location.href='https://accounts.spotify.com/authorize?'+p;
+}
+async function tokenCall(body){
+  var r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+  var j=await r.json(); if(!r.ok) throw new Error(j.error_description||j.error||'token hatası');
+  store('access',j.access_token); store('exp',String(Date.now()+j.expires_in*1000-30000));
+  if(j.refresh_token) store('refresh',j.refresh_token);
+}
+async function handleCallback(){
+  var q=new URLSearchParams(location.search);
+  if(q.get('error')){log('Giriş reddedildi: '+q.get('error'),'err');history.replaceState({},'',REDIRECT);return;}
+  var code=q.get('code'); if(!code) return;
+  history.replaceState({},'',REDIRECT);
+  try{ await tokenCall({grant_type:'authorization_code',code:code,redirect_uri:REDIRECT,client_id:store('cid'),code_verifier:store('verifier')}); }
+  catch(e){log('Giriş başarısız: '+e.message,'err');}
+}
+async function ensureToken(force){
+  if(!force && store('access') && Number(store('exp')||0)>Date.now()) return true;
+  var rt=store('refresh'); if(!rt) return false;
+  try{await tokenCall({grant_type:'refresh_token',refresh_token:rt,client_id:store('cid')});return true;}catch(e){return false;}
+}
+async function api(path,opt,retry){
+  opt=opt||{}; retry=retry||0;
+  if(!(await ensureToken())) throw new Error('Oturum süresi doldu, tekrar giriş yap.');
+  var h={Authorization:'Bearer '+store('access')};
+  if(opt.body){h['Content-Type']='application/json';}
+  var r=await fetch(path.indexOf('http')===0?path:API+path,{method:opt.method||'GET',headers:h,body:opt.body?JSON.stringify(opt.body):undefined});
+  if(r.status===429 && retry<6){var w=Number(r.headers.get('Retry-After')||2);log('Hız sınırı, '+w+' sn bekleniyor…','warn');await sleep((w+1)*1000);return api(path,opt,retry+1);}
+  if(r.status===401 && retry<1){await ensureToken(true);return api(path,opt,retry+1);}
+  var t=await r.text(), j=null; try{j=t?JSON.parse(t):null;}catch(e){}
+  if(!r.ok){var m=(j&&j.error&&(j.error.message||j.error))||r.statusText;throw new Error(r.status+' '+m);}
+  return j;
+}
+
+// ---------- Playlistler ----------
+async function loadPlaylists(){
+  var me=await api('/me'); S.me=me;
+  $('who').textContent='Bağlı: '+(me.display_name||me.id);
+  var all=[], url='/me/playlists?limit=50';
+  while(url){var j=await api(url);all=all.concat(j.items||[]);url=j.next;}
+  var mine=all.filter(function(p){return p&&(p.owner&&p.owner.id===me.id||p.collaborative);});
+  S.playlists=mine; mine.forEach(function(p){S.selected.add(p.id);});
+  $('plCount').textContent='('+mine.length+')';
+  var skipped=all.length-mine.length;
+  $('plNote').textContent=(skipped>0?skipped+' playlist başkasına ait olduğu için listelenmedi (Spotify içeriğini vermiyor). ':'')+'Beğenilen Şarkılar bu araçla taranamaz.';
+  renderPlaylists();
+  $('setup').classList.add('hidden'); $('scanCard').classList.remove('hidden');
+}
+function renderPlaylists(){
+  $('plList').innerHTML=S.playlists.map(function(p){
+    var c=S.selected.has(p.id)?'checked':'';
+    var n=p.items&&p.items.total!=null?p.items.total:(p.tracks&&p.tracks.total!=null?p.tracks.total:'');
+    return '<label class="row"><input type="checkbox" data-pid="'+esc(p.id)+'" '+c+'><span>'+esc(p.name||'(adsız)')+' <span class="mut">'+(n!==''?n+' şarkı':'')+'</span></span></label>';
+  }).join('');
+}
+async function fetchItems(p){
+  var out=[], off=0;
+  while(true){
+    var j=await api('/playlists/'+p.id+'/items?limit=50&offset='+off);
+    var arr=(j.items||[]); out=out.concat(arr);
+    if(!j.next||!arr.length) break; off+=50;
+  }
+  return out;
+}
+
+// ---------- Tarama ----------
+async function scan(){
+  S.mode=document.querySelector('input[name=mode]:checked').value; S.fuzzy=$('fuzzy').checked;
+  var pls=S.playlists.filter(function(p){return S.selected.has(p.id);});
+  if(!pls.length){alert('En az bir playlist seç.');return;}
+  $('btnScan').disabled=true; $('prog').classList.remove('hidden'); $('prog').max=pls.length; $('prog').value=0;
+  S.data=new Map(); var loaded=[];
+  try{
+    for(var i=0;i<pls.length;i++){
+      log('Okunuyor: '+pls[i].name);
+      var raw=await fetchItems(pls[i]); var entries=toEntries(raw);
+      var sk=entries.filter(function(e){return e.skip;}).length;
+      if(sk) log('  '+sk+' yerel/erişilemeyen öğe atlandı (silinmez).','warn');
+      var obj={id:pls[i].id,name:pls[i].name,entries:entries}; S.data.set(obj.id,obj); loaded.push(obj); $('prog').value=i+1;
+    }
+  }catch(e){log('Hata: '+e.message,'err');$('btnScan').disabled=false;return;}
+  if(S.mode==='within'){ S.actions=[]; loaded.forEach(function(pl){S.actions=S.actions.concat(planWithin(pl,S.fuzzy));}); }
+  else { S.groups=planCross(loaded,S.fuzzy); }
+  $('btnScan').disabled=false; $('prog').classList.add('hidden');
+  renderResults();
+}
+function artistText(a){return a&&a.length?' — '+esc(a.join(', ')):'';}
+function renderResults(){
+  var h='';
+  if(S.mode==='within'){
+    var by=new Map(); S.actions.forEach(function(a,i){a._i=i;if(!by.has(a.pid))by.set(a.pid,[]);by.get(a.pid).push(a);});
+    by.forEach(function(list){
+      h+='<div class="grp"><div class="song">'+esc(list[0].pname)+' <span class="mut">('+list.length+' tekrarlı şarkı)</span></div>';
+      list.forEach(function(a){h+='<label class="occ"><input type="checkbox" data-a="'+a._i+'" '+(a.checked?'checked':'')+'><span>'+esc(a.name)+artistText(a.artists)+'</span><span class="tag">×'+a.count+'</span><span class="tag del">'+(a.count-1)+' kopya silinecek</span></label>';});
+      h+='</div>';
+    });
+  } else {
+    S.groups.forEach(function(g,gi){
+      h+='<div class="grp"><div class="song">'+esc(g.name)+artistText(g.artists)+'</div>';
+      g.occ.forEach(function(o,oi){h+='<label class="occ"><input type="checkbox" data-g="'+gi+'" data-o="'+oi+'" '+(o.remove?'checked':'')+'><span>'+esc(o.pname)+(o.count>1?' <span class="mut">(×'+o.count+')</span>':'')+'</span><span class="tag '+(o.remove?'del':'keep')+'">'+(o.remove?'çıkarılacak':'kalacak')+'</span></label>';});
+      h+='</div>';
+    });
+  }
+  var n=S.mode==='within'?S.actions.length:S.groups.length;
+  $('results').innerHTML=n?h:'<p class="ok">Tekrar bulunamadı. Temiz!</p>';
+  $('resCard').classList.remove('hidden');
+  $('resSummary').textContent=n?'('+n+' '+(S.mode==='within'?'şarkı':'çakışan şarkı')+')':'';
+  updateBar();
+  $('resCard').scrollIntoView({behavior:'smooth'});
+}
+function selectedActions(){
+  if(S.mode==='within') return S.actions.filter(function(a){return a.checked;});
+  var out=[]; S.groups.forEach(function(g){g.occ.forEach(function(o){if(o.remove)out.push({kind:'remove',pid:o.pid,pname:o.pname,key:g.key,uris:o.uris,name:g.name});});}); return out;
+}
+function updateBar(){
+  var a=selectedActions();
+  $('bar').classList.toggle('hidden',!(S.actions.length||S.groups.length)||S.data.size===0);
+  var removed=0; a.forEach(function(x){removed+=S.mode==='within'?x.count-1:1;});
+  $('barInfo').textContent=a.length?removed+' kayıt kaldırılacak':'Hiçbir şey seçili değil';
+  $('btnApply').disabled=!a.length;
+}
+
+// ---------- Uygulama ----------
+function downloadBackup(pids){
+  var b={tarih:new Date().toISOString(),playlistler:pids.map(function(id){var p=S.data.get(id);return {id:id,ad:p.name,sarkilar:p.entries.map(function(e){return e.skip?null:{uri:e.uri,ad:e.name,sanatci:e.artists};})};})};
+  var blob=new Blob([JSON.stringify(b,null,1)],{type:'application/json'}), a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='playlist-yedek-'+new Date().toISOString().slice(0,10)+'.json'; document.body.appendChild(a); a.click(); a.remove();
+}
+async function apply(){
+  var acts=selectedActions(); if(!acts.length) return;
+  var byP=new Map(); acts.forEach(function(a){if(!byP.has(a.pid))byP.set(a.pid,[]);byP.get(a.pid).push(a);});
+  if(!confirm(byP.size+' playlist değişecek. Önce otomatik bir yedek dosyası inecek. Devam edilsin mi?')) return;
+  downloadBackup(Array.from(byP.keys()));
+  $('btnApply').disabled=true; var okCount=0;
+  for(var entry of byP){
+    var pid=entry[0], list=entry[1], pl=S.data.get(pid);
+    try{
+      var plan=computePlan(pl.entries,list,S.fuzzy);
+      log('Düzenleniyor: '+pl.name+' ('+plan.deleteUris.length+' şarkı siliniyor'+(plan.keepers.length?', '+plan.keepers.length+' tanesi doğru yere geri ekleniyor':'')+')');
+      var ch=chunk(plan.deleteUris,100);
+      for(var c of ch){await api('/playlists/'+pid+'/items',{method:'DELETE',body:{items:c.map(function(u){return {uri:u};})}});}
+      var runs=insertRuns(plan.keepers);
+      for(var r of runs){await api('/playlists/'+pid+'/items',{method:'POST',body:{uris:r.uris,position:r.start}});}
+      // doğrulama
+      var again=toEntries(await fetchItems({id:pid})), exp=plan.final;
+      var a1=again.map(function(e){return e.skip?'-':e.uri;}).join('|'), a2=exp.map(function(e){return e.skip?'-':e.uri;}).join('|');
+      if(a1===a2){log('  ✓ '+pl.name+' doğrulandı ('+exp.length+' öğe)','ok');okCount++;}
+      else log('  ! '+pl.name+': sonuç beklenenden farklı ('+again.length+' / '+exp.length+' öğe). Yedek dosyasına bak.','err');
+    }catch(e){log('  ✗ '+pl.name+': '+e.message+' — yedek dosyası elinde.','err');}
+  }
+  log('Bitti: '+okCount+'/'+byP.size+' playlist başarıyla temizlendi.',okCount===byP.size?'ok':'warn');
+  $('bar').classList.add('hidden'); $('results').innerHTML='<p class="ok">İşlem tamamlandı. Kayıt bölümüne bak. Yeniden taramak için "Tara"ya bas.</p>'; S.actions=[];S.groups=[];
+}
+
+// ---------- Olaylar ----------
+$('btnLogin').onclick=login; $('btnScan').onclick=scan; $('btnApply').onclick=apply;
+$('selAll').onclick=function(){S.playlists.forEach(function(p){S.selected.add(p.id);});renderPlaylists();};
+$('selNone').onclick=function(){S.selected.clear();renderPlaylists();};
+$('plList').addEventListener('change',function(e){var id=e.target.dataset.pid;if(!id)return;e.target.checked?S.selected.add(id):S.selected.delete(id);});
+$('results').addEventListener('change',function(e){
+  var t=e.target;
+  if(t.dataset.a!==undefined){S.actions[+t.dataset.a].checked=t.checked;}
+  else if(t.dataset.g!==undefined){
+    var g=S.groups[+t.dataset.g], o=g.occ[+t.dataset.o];
+    if(t.checked && g.occ.filter(function(x){return x.remove;}).length===g.occ.length-1){t.checked=false;alert('En az bir playlist\'te kalmalı; hepsinden silmek istemiyorsun.');return;}
+    o.remove=t.checked;
+    var tag=t.closest('label').querySelector('.tag:last-child'); tag.className='tag '+(o.remove?'del':'keep'); tag.textContent=o.remove?'çıkarılacak':'kalacak';
+  }
+  updateBar();
+});
+
+(async function init(){
+  $('redir').textContent=REDIRECT;
+  if(location.protocol==='file:') $('fileWarn').classList.remove('hidden');
+  if(store('cid')) $('cid').value=store('cid');
+  await handleCallback();
+  if(await ensureToken()){
+    try{await loadPlaylists();}catch(e){log('Bağlantı hatası: '+e.message,'err');}
+  }
+})();
+</script>
+</body>
+</html>
